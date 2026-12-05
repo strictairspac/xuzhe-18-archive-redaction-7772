@@ -4,7 +4,9 @@ export const meta = config
 export const routes = ['/', '/records', '/workbench', '/handoff'] as const
 export const roles = [
   { value: 'operator', label: '录入员' },
-  { value: 'reviewer', label: '复核员' },
+  { value: 'reviewer-a', label: '复核员甲' },
+  { value: 'reviewer-b', label: '复核员乙' },
+  { value: 'adjudicator', label: '第三人（裁定）' },
   { value: 'reader', label: '访客' },
 ] as const
 

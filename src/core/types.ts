@@ -10,7 +10,12 @@ export type Plot = { title: string; unit: string; marks: Mark[]; variant: 'bars'
 export type Result = { headline: string; summary: string; metrics: Metric[]; findings: Finding[]; plot: Plot }
 export type Parameters = Record<string, InputValue>
 
-export type Role = 'operator' | 'reviewer' | 'reader'
+export type Role = 'operator' | 'reviewer-a' | 'reviewer-b' | 'adjudicator' | 'reader'
+export type SegmentDecision = 'public' | 'withheld'
+export type SegmentStage = 'pending' | 'agreed' | 'disputed' | 'ruled'
+export type Opinion = { reviewer: Exclude<Role, 'operator' | 'adjudicator' | 'reader'>; at: string; decisions: Record<string, SegmentDecision> }
+export type Ruling = { segmentId: string; decision: SegmentDecision; at: string }
+export type ReviewBoard = { runId: string; opinions: Opinion[]; rulings: Ruling[] }
 export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; result: Result }
 export type Handoff = { runId: string; at: string; note: string }
-export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role }
+export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; boards: ReviewBoard[]; role: Role }

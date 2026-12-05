@@ -30,3 +30,4 @@ venv/
 target/
 *.o
 *.obj
+.verify/

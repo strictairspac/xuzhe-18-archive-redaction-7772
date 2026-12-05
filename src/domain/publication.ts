@@ -1,4 +1,5 @@
-import type { Handoff, Snapshot } from '../core/types'
+import type { Handoff, ReviewBoard, Snapshot } from '../core/types'
+import { finalizedDecisions } from './review'
 
 export function publicationCheck(run: Snapshot) {
   const { scope, contacts, references } = run.parameters
@@ -9,14 +10,18 @@ export function publicationCheck(run: Snapshot) {
   return ''
 }
 
-export function publicationExport(run: Snapshot, handoff: Handoff) {
+export function publicationExport(run: Snapshot, handoff: Handoff, board: ReviewBoard) {
+  const decisions = finalizedDecisions(board, run)
   return {
     at: run.at,
     handoffAt: handoff.at,
-    preview: run.result.findings.map(({ detail, value }, index) => ({
-      order: index + 1,
-      text: detail,
-      intervals: value,
-    })),
+    // 凭证只收整卷定稿后判定可公开的卷段，遮盖后的预览与命中坐标随附。
+    preview: run.result.findings
+      .filter(finding => decisions[finding.id] === 'public')
+      .map((finding, index) => ({
+        order: index + 1,
+        text: finding.detail,
+        intervals: finding.value,
+      })),
   }
 }

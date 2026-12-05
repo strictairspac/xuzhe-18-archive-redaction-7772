@@ -4,10 +4,20 @@ import { controls } from '../domain/controls'
 import { readState, writeState } from './storage'
 import { createSnapshot } from './snapshots'
 import { validateFields } from './validation'
-import type { Item, Parameters, Role, State } from './types'
+import {
+  allFinalized,
+  boardFor,
+  bothCollected,
+  isBoardRole,
+  isReviewer,
+  segmentIds,
+  upsertOpinion,
+  upsertRuling,
+} from '../domain/review'
+import type { Item, Parameters, ReviewBoard, Role, SegmentDecision, State } from './types'
 
 export function createWorkspace() {
-  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' }
+  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], boards: [], role: 'operator' }
   const observers = new Set<() => void>()
 
   function commit(next: State) {
@@ -17,6 +27,13 @@ export function createWorkspace() {
       for (const refresh of observers) refresh()
     }
     return error
+  }
+
+  function replaceBoard(next: ReviewBoard) {
+    const boards = current.boards.some(board => board.runId === next.runId)
+      ? current.boards.map(board => board.runId === next.runId ? next : board)
+      : [...current.boards, next]
+    return commit({ ...current, boards })
   }
 
   return {
@@ -52,14 +69,44 @@ export function createWorkspace() {
         return '演算未完成，请检查当前输入和参数。'
       }
     },
+    submitOpinion(runId: string, decisions: Record<string, SegmentDecision>) {
+      if (!isReviewer(current.role)) return '请切换到复核员甲或复核员乙后提交意见。'
+      const run = current.runs.find(row => row.id === runId)
+      if (!run) return '这份演算记录已经不存在。'
+      const ids = segmentIds(run)
+      if (!ids.length) return '这份演算没有可复核的卷段。'
+      if (ids.some(id => !['public', 'withheld'].includes(decisions[id]))) return '请对每个卷段都作出可否公开的判断。'
+      const board = boardFor(current.boards, runId)
+      // 两份意见收齐后锁定：收齐后的重复提交不再登记。
+      if (bothCollected(board)) return '两份复核意见均已收齐，选择已锁定，不能再修改。'
+      const opinion = { reviewer: current.role, at: new Date().toISOString(), decisions: { ...decisions } }
+      // 同一复核员重试同一份意见按幂等处理，不重复登记。
+      return replaceBoard(upsertOpinion(board, opinion))
+    },
+    adjudicate(runId: string, segmentId: string, decision: SegmentDecision) {
+      if (current.role !== 'adjudicator') return '分歧卷段只能由没审过该段的第三人裁定。'
+      const run = current.runs.find(row => row.id === runId)
+      if (!run) return '这份演算记录已经不存在。'
+      if (!segmentIds(run).includes(segmentId)) return '该卷段不在这份演算中。'
+      const board = boardFor(current.boards, runId)
+      if (!bothCollected(board)) return '两份复核意见尚未收齐，暂不能裁定。'
+      const dispute = board.opinions.every(opinion => opinion.decisions[segmentId] !== undefined)
+        && board.opinions[0].decisions[segmentId] !== board.opinions[1].decisions[segmentId]
+      if (!dispute) return '该卷段不处于分歧状态，无需裁定。'
+      // 同一卷段重复裁定按幂等处理，以最后一次裁定为准，不重复登记。
+      return replaceBoard(upsertRuling(board, { segmentId, decision, at: new Date().toISOString() }))
+    },
     sign(runId: string, note: string) {
-      if (current.role !== 'reviewer') return '请切换到复核员后签发。'
+      if (!isBoardRole(current.role)) return '请切换到复核员或第三人后签发。'
       if (!note.trim()) return '请填写交接说明。'
       const run = current.runs.find(run => run.id === runId)
       if (!run) return '这份演算记录已经不存在。'
       const blocked = publicationCheck(run)
       if (blocked) return blocked
       if (current.handoffs.some(handoff => handoff.runId === runId)) return '这份记录已签发。'
+      const board = boardFor(current.boards, runId)
+      if (!bothCollected(board)) return '两份复核意见尚未收齐，不能签发。'
+      if (!allFinalized(board, run)) return '仍有卷段未定稿（分歧段需第三人裁定），整卷定稿后才可签发。'
       const handoffs = [{ runId, at: new Date().toISOString(), note: note.trim() }, ...current.handoffs]
       return commit({ ...current, handoffs })
     },
